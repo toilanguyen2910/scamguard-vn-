@@ -1,43 +1,72 @@
 import re
+import unicodedata
+
+def remove_accents(text: str) -> str:
+    text = text.lower().replace("đ", "d")
+    normalized = unicodedata.normalize("NFD", text)
+    return "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
+
 
 SUSPICIOUS_KEYWORDS = {
     "otp": 30,
-    "mã xác thực": 30,
-    "tài khoản bị khoá": 25,
-    "trúng thưởng": 25,
-    "chuyển khoản": 20,
-    "việc nhẹ lương cao": 30,
-    "công an": 20,
-    "xác minh ngay": 20,
-    "hoàn tiền": 15,
+    "ma xac thuc": 30,
+    "tai khoan bi khoa": 25,
+    "trung thuong": 25,
+    "chuyen khoan": 20,
+    "viec nhe luong cao": 30,
+    "cong an": 20,
+    "xac minh ngay": 20,
+    "hoan tien": 15,
 }
 
-SHORT_DOMAINS = ["bit.ly", "tinyurl.com", "t.co", "bom.so", "s.id"]
+URGENT_PHRASES = [
+    "ngay lap tuc",
+    "trong 24h",
+    "trong 24 gio",
+    "khan cap",
+    "het han",
+    "tam ngung",
+]
+
+SHORT_DOMAINS = ["bit.ly", "tinyurl.com", "t.co", "bom.so", "s.id", "is.gd"]
 
 
 def analyze_message(text: str) -> dict:
     """Phân tích 1 đoạn tin nhắn và trả về điểm rủi ro + lý do."""
     lower_text = text.lower()
+    plain_text = remove_accents(text)
     score = 0
     reasons = []
 
     for keyword, points in SUSPICIOUS_KEYWORDS.items():
-        if keyword in lower_text:
+        if keyword in plain_text:
             score += points
             reasons.append(f"Chứa từ khoá đáng ngờ: '{keyword}' (+{points} điểm)")
 
-    # ↓ Thẳng hàng với 'for' (ra ngoài vòng lặp)
-    urls = re.findall(r"https?://\S+", lower_text)
+    for phrase in URGENT_PHRASES:
+        if phrase in plain_text:
+            score += 10
+            reasons.append(f"Có yếu tố hối thúc thời gian: '{phrase}' (+10 điểm)")
+            break
+
+    urls = re.findall(r"(?:https?://\S+|(?:bit\.ly|tinyurl\.com|t\.co|bom\.so|s\.id|is\.gd)/\S+)" ,lower_text)
     if urls:
         score += 15
         reasons.append(f"Có chứa đường link: {', '.join(urls)} (+15 điểm)")
 
         for url in urls:
             for short in SHORT_DOMAINS:
-                if short in url:
+                if short in  url:
                     score += 25
-                    reasons.append(f"Dùng link rút gọn ({short}) để che địa chỉ thật (+25 điểm)")
+                    reasons.append(f"Dùng link rút gọn({short}) để che địa chỉ thật (+25 điểm)")
                     break
+
+    phones = re.findall(r"(?:\+84|0)\d{9}\b", lower_text.replace(" ", "").replace(".",""))
+    if phones:
+        score += 10
+        reasons.append(f"Có số điện thoại liên hệ trực tiếp: {', '.join(phones)} (+10 điểm)")
+
+    
 
     score = min(score, 100)
 
